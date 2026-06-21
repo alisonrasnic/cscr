@@ -3,121 +3,32 @@
 #include <string.h>
 #include <assert.h>
 
-typedef struct {
-  char   **items;
-  size_t count;
-  size_t capacity;
-} Args;
+#include "inc/cargs.h"
 
-int resize_args(Args *args) {
-  args->capacity *= 2;
-  args->items = reallocarray(args->items, args->capacity, sizeof(char*));
-  if (args->items)
-    return 0;
-  else
-    return 1;
-}
-
-char *peek_arg(Args *args, int argc, char **argv) {
-  if (args->count >= argc) return NULL; 
-  return argv[args->count]; 
-}
-
-void shift_arg(Args *args, int argc) {
-  if (args->count >= argc) return;
-
-  args->count++;
-}
-
-void insert_arg(Args *args, char *item) {
-  if (args->count == args->capacity) resize_args(args);
-
-  args->items[args->count++] = item;
-}
-
-int consume_arg(Args *args, int argc, char **argv) {
-  if (args->count >= argc) return -1; 
-
-  if (args->count == args->capacity) resize_args(args);
-
-  args->items[args->count] = (char*) malloc(sizeof(char)*strlen(argv[args->count])+1);
-  strcpy(args->items[args->count], argv[args->count]); 
-  if (args->items[args->count++] != NULL)
-    return 0;
-  else
-    return 1;
-}
-
-void doArgs(Args *program_args, Args *script_args, int argc, char **argv) {
-  // consume the input.c 
-  int a = consume_arg(program_args, argc, argv);
-  if (a != 0) {
-    assert("HELLO?!");
-  }
-  shift_arg(script_args, argc);
-
-  if (program_args->count >= argc) {
-    // <program name> <input.c>
-  } else if (strcmp(peek_arg(program_args, argc, argv), "--") == 0) {
-    // This means it looks like <program name> <input.c> -- <args>
-    shift_arg(script_args, argc);
-    shift_arg(program_args, argc);
-
-    while (consume_arg(script_args, argc, argv) == 0) { shift_arg(program_args, argc); }
-  } else {
-    // This means it looks like <program name> <input.c> <output> -- <args>
-    //  or <program name> <input.c> <output>
-    consume_arg(program_args, argc, argv);
-    shift_arg(script_args, argc);
-
-    if (program_args->count < argc) {
-      char *peek = peek_arg(program_args, argc, argv);
-      if (peek != NULL && strcmp(peek, "--") != 0) {
-        printf("Error: Unknown argument %s\n", peek);
-        assert(1);
-        return;
-      } else if (strcmp(peek, "--") == 0) {
-        shift_arg(script_args, argc);
-        shift_arg(program_args, argc);
-      }
-
-      while (consume_arg(script_args, argc, argv) == 0) { shift_arg(program_args, argc); }
-    }
-  }
+enum CArgs_TokenType rules(char *literal, struct CArgs_Context *context) {
+  return INVALID;
 }
 
 int main(int argc, char **argv) {
-  Args program_args = {
-    .items = (char **)malloc(sizeof(char)*100*100),
-    .count = 0,
-    .capacity = 10
-  };
-  Args script_args  = {
-    .items = (char **)malloc(sizeof(char)*100*100),
-    .count = 0,
-    .capacity = 10
-  };
-
-  consume_arg(&program_args, argc, argv);
-  shift_arg(&script_args, argc);
-
   if (argc == 1) {
     printf("Usage: %s <input.c>\n", argv[0]);
     printf("Usage: %s <input.c> -- <arg1 arg2...argN>\n", argv[0]);
     printf("Usage: %s <input.c> <output> -- <arg1 arg2...argN>\n", argv[0]);
     return 1;
   } 
+
+  struct CArgs cargs = CArgs_new();
+  CArgs_Rules_append(&cargs.info.rules, rules);
   int err = 0;
 
-  doArgs(&program_args, &script_args, argc, argv);
-  // Now program args contains inside items: <input.c> Option<output>
-  // Script      args contains inside items: Option<arg1> Option<arg2> ... Option<argN>
+  CArgs_lex(&cargs, argc, argv);
 
   const char *output_path = "tmp/c.c";
-  const char *input_path = program_args.items[1];
+  const char *input_path = cargs.items[1].literal;
+
   char *app_path = (char*)malloc(sizeof(char)*100);
-  if (program_args.items[2]) {
-    strcpy(app_path, program_args.items[2]);
+  if (cargs.items[2]) {
+    strcpy(app_path, cargs.items[2]);
   } else {
     app_path = "main";
   }
