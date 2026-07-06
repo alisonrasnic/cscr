@@ -5,8 +5,26 @@
 
 #include "inc/cargs.h"
 
-enum CArgs_TokenType rules(char *literal, struct CArgs_Context *context) {
-  return INVALID;
+enum CArgs_TokenType rules(char *str, struct CArgs_Context *context) {
+  if (strncmp(str, "-", 1) == 0) {
+    if (strcmp(str, "-b") == 0 || strcmp(str, "-d") == 0) {
+      CArgs_Context_append(context, FLAG);
+      return FLAG;
+    }
+
+    CArgs_Context_append(context, FLAGPOLE);
+    return FLAGPOLE;
+  }
+
+  if (context->token_types_count > 0 && context->token_types[context->token_types_count-1] != INVALID) {
+    if (context->token_types[context->token_types_count-1] == FLAGPOLE) {
+        CArgs_Context_append(context, FLAG);
+        return FLAG;
+    }
+  }
+
+  CArgs_Context_append(context, OSFILE);
+  return OSFILE;
 }
 
 int main(int argc, char **argv) {
@@ -18,24 +36,28 @@ int main(int argc, char **argv) {
   } 
 
   struct CArgs cargs = CArgs_new();
-  CArgs_Rules_append(&cargs.info.rules, rules);
+  CArgs_Rules_append(&cargs.context.rules, rules);
   int err = 0;
 
   CArgs_lex(&cargs, argc, argv);
 
-  const char *output_path = "tmp/c.c";
+  if (cargs.count < 1) {
+    fprintf(stderr, "CArgs failure.\n");
+    assert(false);
+  }
+
+  const char *output_path = "tmp_main.c";
   const char *input_path = cargs.items[1].literal;
 
   char *app_path = (char*)malloc(sizeof(char)*100);
-  if (cargs.items[2]) {
-    strcpy(app_path, cargs.items[2]);
+  if (cargs.count > 2) {
+    strcpy(app_path, cargs.items[2].literal);
   } else {
     app_path = "main";
   }
 
   FILE *in_file = {0};
   in_file = fopen(input_path, "r");
-  system("mkdir -p tmp");
   FILE *out_file = fopen(output_path, "w");
   char *out_contents = (char*)malloc(sizeof(char)*30000000 /* 30 MB */);
 
@@ -70,6 +92,16 @@ int main(int argc, char **argv) {
   cmd = strcat(cmd, " ");
 
   cmd = strcat(cmd, output_path);
+  for (size_t i = 0; i < cargs.info.flagpoles.count; i++) {
+    cmd = strcat(cmd, " ");
+    struct CArgs_Flag fgp = {0};
+    fgp = cargs.info.flagpoles.flagpoles[i];
+    cmd = strcat(cmd, fgp.flagpole);
+    if (fgp.flag) {
+      cmd = strcat(cmd, " ");
+      cmd = strcat(cmd, fgp.flag);
+    }
+  }
   printf("[cscr]: %s\n", cmd);
   err = system(cmd);
 
@@ -79,12 +111,14 @@ int main(int argc, char **argv) {
   run = strcpy(run, "./");
   run = strcat(run, app_path);
   int i = 3;
-  if (program_args.items[2])
+  if (cargs.items[2].literal)
     i = 4;
-  while (i <= argc && i < script_args.count) {
-    if (script_args.items[i]) {
+  
+  // TODO: Add check for flag '--' and append all items after '--' to the running command
+  while (i <= argc && i < cargs.count) {
+    if (cargs.items[i].literal) {
       run = strcat(run, " ");
-      run = strcat(run, script_args.items[i]);
+      run = strcat(run, cargs.items[i].literal);
     }
     i++;
   }
@@ -92,6 +126,6 @@ int main(int argc, char **argv) {
   printf("[cscr]: RUNNING %s\n-------------------------\n", run);
   err = system(run);
 
-  system("rm -r ./tmp");
+  system("rm ./tmp_main.c");
   return err;
 }
