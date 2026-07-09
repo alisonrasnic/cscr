@@ -5,12 +5,32 @@
 
 #include "inc/cargs.h"
 
+const char *app_path = "a.out";
+bool next_is_out = false;
+
 enum CArgs_TokenType rules(char *str, struct CArgs_Context *context) {
+  if (next_is_out) {
+    CArgs_Context_append(context, FLAGPOLE);
+    app_path = str;
+    next_is_out = false;
+    return FLAGPOLE;
+  }
+
   if (strncmp(str, "-", 1) == 0) {
-    if (strcmp(str, "-b") == 0 || strcmp(str, "-d") == 0) {
-      CArgs_Context_append(context, FLAG);
-      return FLAG;
-    }
+    if (strcmp(str, "--") == 0) {
+      next_is_out = false;
+      if (context->current_group == 0) {
+        context->current_group++;
+        return IGNORE; 
+      } else {
+        CArgs_Context_append(context, IDENTIFIER);
+        return IDENTIFIER;
+      }
+    } else if (context->current_group == 0 && strncmp(str, "-o", 2) == 0) {
+      next_is_out = true;
+      CArgs_Context_append(context, FLAGPOLE);
+      return FLAGPOLE;
+    }  
 
     CArgs_Context_append(context, FLAGPOLE);
     return FLAGPOLE;
@@ -18,20 +38,23 @@ enum CArgs_TokenType rules(char *str, struct CArgs_Context *context) {
 
   if (context->token_types_count > 0 && context->token_types[context->token_types_count-1] != INVALID) {
     if (context->token_types[context->token_types_count-1] == FLAGPOLE) {
-        CArgs_Context_append(context, FLAG);
-        return FLAG;
+      CArgs_Context_append(context, FLAG);
+      return FLAG;
     }
   }
 
-  CArgs_Context_append(context, OSFILE);
-  return OSFILE;
+  CArgs_Context_append(context, IDENTIFIER);
+  return IDENTIFIER;
+}
+
+bool group_zero(struct CArgs_Token token) {
+  return (token.token_type == FLAG || token.token_type == FLAGPOLE) && token.group_number == 0;
 }
 
 int main(int argc, char **argv) {
   if (argc == 1) {
     printf("Usage: %s <input.c>\n", argv[0]);
-    printf("Usage: %s <input.c> -- <arg1 arg2...argN>\n", argv[0]);
-    printf("Usage: %s <input.c> <output> -- <arg1 arg2...argN>\n", argv[0]);
+    printf("Usage: %s <input.c> <gcc args> -- <args2> -- <argsN> ...\n", argv[0]);
     return 1;
   } 
 
@@ -49,17 +72,10 @@ int main(int argc, char **argv) {
   const char *output_path = "tmp_main.c";
   const char *input_path = cargs.items[1].literal;
 
-  char *app_path = (char*)malloc(sizeof(char)*100);
-  if (cargs.count > 2) {
-    strcpy(app_path, cargs.items[2].literal);
-  } else {
-    app_path = "main";
-  }
-
   FILE *in_file = {0};
   in_file = fopen(input_path, "r");
   FILE *out_file = fopen(output_path, "w");
-  char *out_contents = (char*)malloc(sizeof(char)*30000000 /* 30 MB */);
+  char *out_contents = (char*)malloc(sizeof(char)*30000000 /*30 MB*/);
 
   char cur_char = fgetc(in_file);
   if (cur_char == '#') {
@@ -86,22 +102,20 @@ int main(int argc, char **argv) {
   if (!fwrite(out_contents, sizeof(char), strlen(out_contents)-1, out_file)) return -2;
   fclose(out_file);
 
-  char *cmd = (char*)malloc(sizeof(char)*28);
-  cmd = strcpy(cmd, "gcc -o ");
-  cmd = strcat(cmd, app_path);
+  char *cmd = (char*)malloc(sizeof(char)*100);
+  cmd = strcpy(cmd, "gcc");
+  struct CArgs_Tokens compile_tokens = CArgs_new_tokens();
+  compile_tokens = CArgs_filter(&cargs, group_zero);
+  for (size_t i = 0; i < compile_tokens.count; i++) {
+    cmd = strcat(cmd, " ");
+    char *s = compile_tokens.items[i].literal;
+    if (s) {
+      cmd = strcat(cmd, s);
+    }
+  }
   cmd = strcat(cmd, " ");
 
   cmd = strcat(cmd, output_path);
-  for (size_t i = 0; i < cargs.info.flagpoles.count; i++) {
-    cmd = strcat(cmd, " ");
-    struct CArgs_Flag fgp = {0};
-    fgp = cargs.info.flagpoles.flagpoles[i];
-    cmd = strcat(cmd, fgp.flagpole);
-    if (fgp.flag) {
-      cmd = strcat(cmd, " ");
-      cmd = strcat(cmd, fgp.flag);
-    }
-  }
   printf("[cscr]: %s\n", cmd);
   err = system(cmd);
 
@@ -110,13 +124,10 @@ int main(int argc, char **argv) {
   char *run = (char*)malloc(sizeof(char)*64); 
   run = strcpy(run, "./");
   run = strcat(run, app_path);
-  int i = 3;
-  if (cargs.items[2].literal)
-    i = 4;
   
-  // TODO: Add check for flag '--' and append all items after '--' to the running command
-  while (i <= argc && i < cargs.count) {
-    if (cargs.items[i].literal) {
+  int i = 0;
+  while (i < cargs.count) {
+    if (cargs.items[i].group_number == 1) {
       run = strcat(run, " ");
       run = strcat(run, cargs.items[i].literal);
     }
@@ -124,8 +135,15 @@ int main(int argc, char **argv) {
   }
 
   printf("[cscr]: RUNNING %s\n-------------------------\n", run);
+  printf("[cscr]: Starting run. app_path: %s\n", app_path);
   err = system(run);
+  if (err != 0) return err;
+  printf("[cscr]: Returning from run. app_path: %s\n", app_path);
 
-  system("rm ./tmp_main.c");
+  system("rm -f ./tmp_main.c");
+  char *delete_executable;
+  if (0 > asprintf(&delete_executable, "rm -f ./%s", app_path)) return -1;
+  system(delete_executable);
+  free(delete_executable);
   return err;
 }

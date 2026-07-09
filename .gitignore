@@ -2,3 +2,4 @@ cscr
 tmp_main.c
 inc
 lib
+**/libcargs.so
